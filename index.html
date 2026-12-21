@@ -154,6 +154,31 @@ glbButton.onclick=()=>{
     walls.scale.y=1;
     // Clone the scene so exporter processing cannot change the live walkthrough.
     const exportScene=scene.clone(true);
+    // Convert legacy Lambert materials to glTF-friendly PBR materials.
+    // Preserve the existing colour, texture, transparency and face settings.
+    exportScene.traverse(object=>{
+      if(!object.isMesh) return;
+      const convert=material=>{
+        if(!material || !material.isMeshLambertMaterial) return material;
+        return new THREE.MeshStandardMaterial({
+          name:material.name,
+          color:material.color,
+          map:material.map,
+          alphaMap:material.alphaMap,
+          transparent:material.transparent,
+          opacity:material.opacity,
+          side:material.side,
+          vertexColors:material.vertexColors,
+          flatShading:material.flatShading,
+          alphaTest:material.alphaTest,
+          roughness:0.88,
+          metalness:0
+        });
+      };
+      object.material=Array.isArray(object.material)
+        ? object.material.map(convert)
+        : convert(object.material);
+    });
     // Give the exported scene a useful name in Blender.
     exportScene.name='House - Ground Floor';
     exportScene.updateMatrixWorld(true);
