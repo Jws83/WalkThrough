@@ -14,9 +14,10 @@ nav{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px))
 button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--ink);border-radius:4px;padding:8px 12px}
 .l{position:fixed;transform:translate(-50%,-50%);background:var(--panel);padding:2px 6px;border-radius:3px;font-size:12px;pointer-events:none;white-space:nowrap}
 </style></head><body>
-<nav><button id="wk">Walk inside</button><span id="pad" hidden><button data-k="arrowleft">Turn left</button> <button data-k="arrowup">Forward</button> <button data-k="arrowdown">Back</button> <button data-k="arrowright">Turn right</button></span><button id="h">Full-height walls</button><button id="t">Top view</button><button id="r">Reset view</button><button id="n">Hide labels</button></nav>
+<nav><button id="wk">Walk inside</button><span id="pad" hidden><button data-k="arrowleft">Turn left</button> <button data-k="arrowup">Forward</button> <button data-k="arrowdown">Back</button> <button data-k="arrowright">Turn right</button></span><button id="h">Full-height walls</button><button id="t">Top view</button><button id="r">Reset view</button><button id="n">Hide labels</button><button id="glb">Export GLB</button></nav>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script>
 const S=.01277,X=p=>(p-810)*S,Z=p=>(p-436)*S;
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,200),ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -136,6 +137,86 @@ wk.onclick=()=>{walk=!walk;ctl.enabled=!walk;pad.hidden=!walk;show=!walk;h.hidde
 addEventListener('keydown',e=>{if(walk){keys[e.key.toLowerCase()]=1;e.preventDefault()}});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
 document.querySelectorAll('[data-k]').forEach(b=>{b.style.touchAction='none';b.onpointerdown=()=>keys[b.dataset.k]=1;b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[b.dataset.k]=0});
+
+/* Export the complete house scene as a GLB for Blender.
+   The walkthrough uses metres for vertical dimensions and the S conversion
+   for plan coordinates. The scene is therefore already in export units. */
+const glbButton=document.getElementById('glb');
+glbButton.onclick=()=>{
+  const oldText=glbButton.textContent;
+  glbButton.disabled=true;
+  glbButton.textContent='Preparing GLB…';
+  const oldWallScale=walls.scale.y;
+  const oldLabelVisibility=labels.map(l=>l.e.style.display);
+  const oldWalk=walk;
+  try {
+    // Export all walls at their full 2.4m height, independent of view mode.
+    walls.scale.y=1;
+    // Clone the scene so exporter processing cannot change the live walkthrough.
+    const exportScene=scene.clone(true);
+    // Convert legacy Lambert materials to glTF-friendly PBR materials.
+    // Preserve the existing colour, texture, transparency and face settings.
+    exportScene.traverse(object=>{
+      if(!object.isMesh) return;
+      const convert=material=>{
+        if(!material || !material.isMeshLambertMaterial) return material;
+        return new THREE.MeshStandardMaterial({
+          name:material.name,
+          color:material.color,
+          map:material.map,
+          alphaMap:material.alphaMap,
+          transparent:material.transparent,
+          opacity:material.opacity,
+          side:material.side,
+          vertexColors:material.vertexColors,
+          flatShading:material.flatShading,
+          alphaTest:material.alphaTest,
+          roughness:0.88,
+          metalness:0
+        });
+      };
+      object.material=Array.isArray(object.material)
+        ? object.material.map(convert)
+        : convert(object.material);
+    });
+    // Give the exported scene a useful name in Blender.
+    exportScene.name='House - Ground Floor';
+    exportScene.updateMatrixWorld(true);
+    const exporter=new THREE.GLTFExporter();
+    exporter.parse(exportScene,(result)=>{
+      try {
+        const blob=new Blob([result],{type:'model/gltf-binary'});
+        const url=URL.createObjectURL(blob);
+        const a=document.createElement('a');
+        a.href=url;
+        a.download='house.glb';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        glbButton.textContent='GLB downloaded';
+        setTimeout(()=>{glbButton.textContent=oldText;glbButton.disabled=false},1800);
+      } catch(err) {
+        console.error('GLB download failed:',err);
+        glbButton.textContent='Export failed';
+        glbButton.disabled=false;
+      } finally {
+        walls.scale.y=oldWallScale;
+      }
+    },(err)=>{
+      console.error('GLB export failed:',err);
+      walls.scale.y=oldWallScale;
+      glbButton.textContent='Export failed';
+      glbButton.disabled=false;
+    },{binary:true,onlyVisible:false});
+  } catch(err) {
+    console.error('GLB export failed:',err);
+    walls.scale.y=oldWallScale;
+    glbButton.textContent='Export failed';
+    glbButton.disabled=false;
+  }
+};
+
 ren.domElement.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];ren.domElement.setPointerCapture(e.pointerId)});
 ren.domElement.addEventListener('pointerup',()=>drag=null);
 ren.domElement.addEventListener('pointermove',e=>{if(!walk||!drag)return;yaw+=(e.clientX-drag[0])*.005;pitch=Math.max(-1,Math.min(1,pitch-(e.clientY-drag[1])*.004));drag=[e.clientX,e.clientY]});
