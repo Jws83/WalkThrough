@@ -203,11 +203,6 @@ glbButton.onclick=()=>{
       } finally {
         walls.scale.y=oldWallScale;
       }
-    },(err)=>{
-      console.error('GLB export failed:',err);
-      walls.scale.y=oldWallScale;
-      glbButton.textContent='Export failed';
-      glbButton.disabled=false;
     },{binary:true,onlyVisible:false});
   } catch(err) {
     console.error('GLB export failed:',err);
